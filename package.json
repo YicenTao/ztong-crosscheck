@@ -4,9 +4,9 @@
   "description": "Electron desktop app for reconciling ZTO billing with WDT shipping records. v3 uses streaming output for large Excel files.",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win nsis",
-    "dist:win": "electron-builder --win nsis"
+  "start": "electron .",
+  "dist": "electron-builder --win nsis --publish never",
+  "dist:win": "electron-builder --win nsis --publish never"
   },
   "keywords": [
     "electron",
