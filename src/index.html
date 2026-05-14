@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>中通对账工具</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Electron Windows Desktop MVP v6</p>
+        <h1>中通对账工具</h1>
+        <p class="subtitle">导入快递公司账单、旺店通物流单和运费规则模板，自动计算我方费用、匹配运单号、输出差异对账表。</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>1. 选择文件</h2>
+      <div class="file-row">
+        <label>快递公司账单</label>
+        <input id="billingFile" readonly placeholder="例如：4月快递公司.xlsx" />
+        <button id="chooseBilling" type="button">选择</button>
+      </div>
+
+      <div class="file-row">
+        <label>旺店通物流单</label>
+        <input id="ownFiles" readonly placeholder="可多选：物流单2026-4(1-15）.xlsx、物流单2026-4(16-30）.xlsx ..." />
+        <button id="chooseOwnFiles" type="button">选择</button>
+      </div>
+      <p class="helper-text file-hint">点击一次“选择”后，可以按 Ctrl / Shift 多选多个旺店通物流单。</p>
+
+      <div class="file-row">
+        <label>输出文件</label>
+        <input id="outputFile" readonly placeholder="例如：4月中通对账单.xlsx" />
+        <button id="chooseOutput" type="button">保存到</button>
+      </div>
+
+      <div class="file-row">
+        <label>运费规则表</label>
+        <input id="rulesFile" readonly placeholder="例如：中通对账_运费规则模板.xlsx" />
+        <button id="chooseRules" type="button">选择</button>
+      </div>
+    </section>
+
+    <section class="card rules-panel">
+      <div class="section-title-row">
+        <div>
+          <h2>2. 运费规则配置</h2>
+          <p class="muted">页面字段与“中通对账_运费规则模板”保持一致。上传规则表后可预览并手动修改，保存后的规则会用于本次和后续对账。</p>
+        </div>
+        <div class="rules-actions">
+          <button id="saveRulesConfig" type="button" class="primary small-primary">保存规则配置</button>
+          <button id="resetRulesConfig" type="button">恢复默认</button>
+        </div>
+      </div>
+
+      <div id="rulesSummary" class="rules-summary">正在读取当前规则...</div>
+      <div id="ruleChangeSummary" class="rule-change-summary hidden"></div>
+
+      <div class="rules-grid">
+        <article class="rule-card">
+          <div class="rule-card-title">
+            <h3>标准重量价格</h3>
+            <button id="addProvinceFreightRule" type="button">+ 添加</button>
+          </div>
+          <div class="rule-table-scroll">
+            <div class="rule-row rule-row-head rule-row-freight">
+              <span>省份</span><span>城市</span><span>首重kg</span><span>首重费</span><span>续重价</span><span>重量计算方式</span><span></span>
+            </div>
+            <div id="provinceFreightRulesBody" class="rule-table"></div>
+          </div>
+        </article>
+
+        <article class="rule-card">
+          <div class="rule-card-title">
+            <h3>面单费</h3>
+            <button id="addWaybillRule" type="button">+ 添加</button>
+          </div>
+          <div class="rule-table-scroll">
+            <div class="rule-row rule-row-head rule-row-waybill">
+              <span>开始日期</span><span>费用</span><span></span>
+            </div>
+            <div id="waybillRulesBody" class="rule-table"></div>
+          </div>
+        </article>
+
+        <article class="rule-card">
+          <div class="rule-card-title">
+            <h3>超比例加收</h3>
+            <button id="addOverRatioRule" type="button">+ 添加</button>
+          </div>
+          <div class="rule-table-scroll">
+            <div class="rule-row rule-row-head rule-row-overratio">
+              <span>省份</span><span>市</span><span>开始日期</span><span>结束日期</span><span>加收</span><span>包比例%</span><span></span>
+            </div>
+            <div id="overRatioRulesBody" class="rule-table"></div>
+          </div>
+        </article>
+
+        <article class="rule-card">
+          <div class="rule-card-title">
+            <h3>临时费用变动</h3>
+            <button id="addTempRule" type="button">+ 添加</button>
+          </div>
+          <div class="rule-table-scroll">
+            <div class="rule-row rule-row-head rule-row-temp">
+              <span>省份</span><span>城市</span><span>开始日期</span><span>结束日期</span><span>新首重</span><span>新首重费用</span><span>新续重费用</span><span>临时地区加收</span><span></span>
+            </div>
+            <div id="tempFeeRulesBody" class="rule-table"></div>
+          </div>
+        </article>
+
+        <article class="rule-card wide-rule-card">
+          <div class="rule-card-title">
+            <h3>体积重计算</h3>
+            <button id="addVolumeRule" type="button">+ 添加</button>
+          </div>
+          <p class="muted small-note">省份可用顿号/逗号分隔；填 * 表示所有其他地区。</p>
+          <div class="rule-table-scroll volume-scroll">
+            <div class="rule-row rule-row-head rule-row-volume">
+              <span>省份</span><span>体积重除数</span><span></span>
+            </div>
+            <div id="volumeRulesBody" class="rule-table"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="card run-card">
+      <div class="run-box">
+        <label class="option-row">
+          <input id="sampleMode" type="checkbox" />
+          <span>快速测试模式：只处理前 5000 行，先确认能成功导出</span>
+        </label>
+        <button id="runButton" class="primary" type="button">开始生成对账单</button>
+        <div id="status" class="status">准备就绪。建议先勾选“快速测试模式”跑一次。</div>
+        <div id="progressWrap" class="progress-wrap hidden">
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <span id="progressLabel">0%</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="resultCard" class="card hidden">
+      <h2>3. 生成结果</h2>
+      <div id="resultGrid" class="result-grid"></div>
+    </section>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

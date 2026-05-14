@@ -1,0 +1,27 @@
+--- /mnt/data/main.js	2026-05-13 08:43:13.950526429 +0000
++++ main.js	2026-05-13 09:03:58.873853122 +0000
+@@ -3,6 +3,10 @@
+ const { Worker } = require('worker_threads');
+ const { loadRulesFromExcel } = require('./ruleLoader');
+ 
++// Large Excel files can require more than Electron's default V8 heap.
++// This must be set before the app is ready.
++app.commandLine.appendSwitch('js-flags', '--max-old-space-size=12288');
++
+ function createWindow() {
+   const mainWindow = new BrowserWindow({
+     width: 980,
+@@ -58,9 +62,11 @@
+   return new Promise((resolve, reject) => {
+     const worker = new Worker(path.join(__dirname, 'reconcileWorker.js'), {
+       workerData: payload,
++      execArgv: ['--expose-gc'],
+       resourceLimits: {
+-        maxOldGenerationSizeMb: 8192,
+-        maxYoungGenerationSizeMb: 512
++        maxOldGenerationSizeMb: 12288,
++        maxYoungGenerationSizeMb: 2048,
++        stackSizeMb: 64
+       }
+     });
+ 

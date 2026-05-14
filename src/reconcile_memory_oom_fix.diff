@@ -1,0 +1,161 @@
+--- /mnt/data/stream_patch/reconcile.js	2026-05-13 08:55:26.181533668 +0000
++++ reconcile.js	2026-05-13 09:03:58.873421918 +0000
+@@ -46,6 +46,22 @@
+   }
+ }
+ 
++function forceGarbageCollection() {
++  if (typeof global.gc === 'function') {
++    try {
++      global.gc();
++    } catch (_error) {}
++  }
++}
++
++async function releaseLargeWorkbookMemory(label = '') {
++  await new Promise((resolve) => setImmediate(resolve));
++  forceGarbageCollection();
++  if (label) {
++    writeLog(`Requested GC after ${label}`);
++  }
++}
++
+ function normalizeText(value) {
+   return String(value ?? '').replace(/\u00a0/g, ' ').trim();
+ }
+@@ -407,6 +423,17 @@
+     return resultRows;
+   }
+ 
++  try {
++    // ExcelJS caches sharedStrings when reading xlsx files. Large WDT files can
++    // have 2M+ unique shared strings, so release references as soon as this
++    // sheet finishes. The worker is launched with --expose-gc when available.
++    workbookReader.sharedStrings = null;
++    workbookReader._sharedStrings = null;
++  } catch (_error) {}
++
++  scannedRows = [];
++  columns = null;
++
+   if (onProgress) {
+     emit(onProgress, progressPercent, `${label}：读取完成 ${dataRows.toLocaleString()} 行`);
+   }
+@@ -492,10 +519,33 @@
+   }
+ 
+   writeLog(`Loaded renew price rows=${priceRows.length}`);
++  await releaseLargeWorkbookMemory('快递公司续重价格规则');
+ 
+   return regionRenewPrice;
+ }
+ 
++function getOwnCompactField(own, fieldName) {
++  if (!own) return '';
++
++  if (Array.isArray(own)) {
++    const indexByField = {
++      '店铺': 0,
++      '省份': 1,
++      '城市': 2,
++      '称重结果': 3,
++      '重量': 3,
++      '长': 4,
++      '宽': 5,
++      '高': 6
++    };
++
++    const index = indexByField[fieldName];
++    return index === undefined ? '' : own[index];
++  }
++
++  return getAny(own, [fieldName]);
++}
++
+ async function buildOwnRecordMap(ownFiles, onProgress) {
+   const map = new Map();
+   let ztoRowCount = 0;
+@@ -539,23 +589,19 @@
+           return;
+         }
+ 
+-        // Keep only the fields used later. Storing the full WDT row for every
+-        // package can push Electron/Node over the heap limit on large months.
+-        const normalizedRow = {
+-          '物流公司': company,
+-          '物流单号': tracking,
+-          '运单号': tracking,
+-          '店铺': getAny(row, ['店铺']),
+-          '省份': getAny(row, ['省份']),
+-          '城市': getAny(row, ['城市']),
+-          '称重结果': getAny(row, ['称重结果']),
+-          '重量': getAny(row, ['重量']),
+-          '发货时间': getAny(row, ['发货时间']),
+-          '长': getAny(row, ['长']),
+-          '宽': getAny(row, ['宽']),
+-          '高': getAny(row, ['高']),
+-          __sourceFile: path.basename(file)
+-        };
++        // Store each WDT row as a compact array instead of a large object with
++        // repeated Chinese property names. On large months this saves hundreds
++        // of MB because the lookup map may contain hundreds of thousands of
++        // tracking numbers.
++        const normalizedRow = [
++          getAny(row, ['店铺']),
++          getAny(row, ['省份']),
++          getAny(row, ['城市']),
++          getAny(row, ['称重结果', '重量']),
++          getAny(row, ['长']),
++          getAny(row, ['宽']),
++          getAny(row, ['高'])
++        ];
+ 
+         ztoRowCount += 1;
+ 
+@@ -580,6 +626,8 @@
+       }
+     });
+ 
++    await releaseLargeWorkbookMemory(`旺店通物流单 ${fileIndex + 1}`);
++
+     emit(
+       onProgress,
+       endPercent,
+@@ -849,9 +897,12 @@
+     shouldStop: (dataRows) => sampleLimit > 0 && dataRows >= sampleLimit
+   });
+ 
++  const districtShareMap = calculateDistrictShareMapFromIndexes(indexes, rules || []);
++  await releaseLargeWorkbookMemory('快递公司账单包比例预扫描');
++
+   return {
+     billingRowCount,
+-    districtShareMap: calculateDistrictShareMapFromIndexes(indexes, rules || [])
++    districtShareMap
+   };
+ }
+ 
+@@ -1279,10 +1330,10 @@
+       const companySurcharge = toNumber(getAny(bill, ['加收']), 0);
+       const companyTotal = toNumber(getAny(bill, ['总计', '合计']), companyFreight + companySurcharge);
+ 
+-      const rawLength = own ? getAny(own, ['长']) : '';
+-      const rawWidth = own ? getAny(own, ['宽']) : '';
+-      const rawHeight = own ? getAny(own, ['高']) : '';
+-      const rawActualWeight = own ? getAny(own, ['称重结果', '重量']) : '';
++      const rawLength = own ? getOwnCompactField(own, '长') : '';
++      const rawWidth = own ? getOwnCompactField(own, '宽') : '';
++      const rawHeight = own ? getOwnCompactField(own, '高') : '';
++      const rawActualWeight = own ? getOwnCompactField(own, '重量') : '';
+ 
+       let length = toNumber(rawLength, 0);
+       let width = toNumber(rawWidth, 0);
+@@ -1352,7 +1403,7 @@
+         round2(ourCheckFee),
+         round2(districtAdd),
+         round2(ourTotal),
+-        own ? getAny(own, ['店铺']) : '',
++        own ? getOwnCompactField(own, '店铺') : '',
+         round4(length),
+         round4(width),
+         round4(height),
